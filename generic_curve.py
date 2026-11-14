@@ -43,7 +43,7 @@ mw_model = mw_prediction_model()
 
 
 #* Training
-epochs = 500000
+epochs = 5000
 loss_threshold = 0.000001
 loss_fn = nn.MSELoss()
 optimizer = optim.Adam(params=mw_model.parameters(), lr=0.0001, weight_decay=0)
@@ -65,6 +65,7 @@ for steps in range(epochs):
         print(f"Loss is {loss_out}")
 
     if loss_out <= loss_threshold:
+        print(f"Loss threshold reach in '{steps}' epochs ==> Loss: {loss_out}")
         break
 
 
@@ -77,7 +78,7 @@ def trained_model_run():
     for i in range(0, len(x_pred_vals)-39):
         inputs = torch.reshape(torch.tensor(y_points[i:i+39]), (1, 39))
         y_points.append(mw_model.forward(inputs).item())
-
+    
     return y_points
 
 
