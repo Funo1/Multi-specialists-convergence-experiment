@@ -5,22 +5,16 @@ from torch import nn
 #* Initialize network
 class sine_nn(nn.Module):
 
-    def __init__(self, meta=False):
+    def __init__(self):
         super().__init__()
-
-        if meta:
-            torch.manual_seed(52)
-            self.leaky_stack = nn.Sequential(
-                nn.Linear(1, 64),
-                nn.LeakyReLU(),
-                nn.Linear(64, 64),
-                nn.LeakyReLU(),
-                nn.Linear(64, 1),
-            )
-        else:
-            self.leaky_stack = nn.Sequential(
-                
-            )
+        torch.manual_seed(108)
+        self.leaky_stack = nn.Sequential(
+            nn.Linear(1, 64),
+            nn.LeakyReLU(),
+            nn.Linear(64, 64),
+            nn.LeakyReLU(),
+            nn.Linear(64, 1),
+        )
 
 
     def forward(self, x):

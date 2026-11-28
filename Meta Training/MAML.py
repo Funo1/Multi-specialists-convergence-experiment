@@ -1,5 +1,3 @@
-from curses import KEY_MARK
-import math
 import torch
 from torch import nn, unsqueeze
 from torch import optim
@@ -8,94 +6,111 @@ from torch.nn.functional import leaky_relu
 from learning_model import sine_nn
 
 
-
-#^ Mini Model Trainings
-
-
+#^ Mini Model ings
 
 class model_init:
 
-    def __init__(self, model_shift):
-        input_vals = torch.arange(0, 4*torch.pi, 0.1)
+    def __init__(self, model_shift, meta_model):
+        input_vals = torch.arange(0, 4*torch.pi, 0.001)
 
         def z_scaling(x):
             return ((x)-torch.mean(input_vals))/torch.std(input_vals, 0)
 
         #^ Model values
         self.mod_inputs = torch.unsqueeze(z_scaling(input_vals), 1)
-        self.targets = torch.unsqueeze(torch.sin(input_vals)*model_shift, 1)
-        self.track_loss = False
+        self.targets = torch.unsqueeze(torch.sin(input_vals*model_shift) + torch.sin(input_vals*model_shift*1.5), 1)
+        self.new_model = sine_nn()
+        self.meta_ref = meta_model
+        self.name_model = f"Model Shift {model_shift} Beta"
 
-    def train(self, ep=10, lr=0.01):
-        new_model = sine_nn()
-        epochs = ep
-        loss_threshold = lr
-        loss_fn = nn.MSELoss()
-        optimizer = optim.Adam(params=new_model.parameters(), lr=0.0005, weight_decay=0)
+
+    def practice(self, ep=10, lr=0.005):
+        loss_fn = nn.L1Loss()
+        optimizer = optim.SGD(lr=lr, params=self.new_model.parameters(), momentum=0, weight_decay=0)
 
         #^ Initialized Model values:
         inputs = self.mod_inputs
         target = self.targets
 
-        #^ Log loss
-        loss_log = []
+        #* What Weights
+        self.new_model.load_state_dict(self.meta_ref.state_dict())
 
-        for steps in range(epochs):
-
+        for _ in range(ep):
             #^ Prediction made
-            y_preds = new_model.forward(inputs)
+            y_preds = self.new_model(inputs)
 
             #^ Calculates the loss
             loss_out = loss_fn(y_preds, target)
-            optimizer.zero_grad()
+            optimizer.zero_grad(set_to_none=False)
 
             #^ Adjusts weights according to calculated gradients from the loss.
             loss_out.backward()
             optimizer.step()
 
-            if steps % 1000 == 0:
-                print(f"Loss is {loss_out}")
-                if self.track_loss:
-                    loss_log.append(loss_out)
+        y_preds = self.new_model(inputs)
+        loss_out = loss_fn(y_preds, target)
+        optimizer.zero_grad(set_to_none=False)
+        loss_out.backward()
+        print(f"Final Gradients of {self.name_model}:\n{loss_out}")
 
-            if loss_out <= loss_threshold:
-                print(f"Loss threshold reach in '{steps}' epochs ==> Loss: {loss_out}")
-                loss_log.append(loss_out)
-                break
-
-        if self.track_loss:
-            return loss_log
-        return loss_log
+        return loss_out
 
 
-class meta_trainer(model_init):
+#& Meta training loop
 
-    def __init__(self, loss):
-        self.mod_inputs = loss
-        self.targets = 0
-        self.track_loss = True
+def meta_training(ep=200, lr=0.01):
+    meta_mod = sine_nn() # Keep it local or Alex will lose it lol
+    print(f"Model Parameters BEFORE: \n{meta_mod.leaky_stack[0].weight}")
+    optimizer = optim.Adam(params=meta_mod.parameters(), lr=lr, weight_decay=0)
+    losses = []
 
-#^ Models with shifts
-model1_5 = model_init(1.5)
-model3 = model_init(3)
-model4_5 = model_init(4.5)
+    #* Meta weights continuously learn from multiple rounds of training on tasks
+    for _ in range(ep):
+        optimizer.zero_grad(set_to_none=False)
+        model1 = model_init(1.5, meta_mod)
+        model2 = model_init(3, meta_mod)
+        model3 = model_init(4.5, meta_mod)
 
-#* Output of network
-cum_loss = (model1_5.train() + model3.train() + model4_5.train())
+        l1 = model1.practice()
+        l2 = model2.practice()
+        l3 = model3.practice()
 
-meta_mod = meta_trainer(cum_loss)
+        losses.append(l2.item() + l3.item() + l1.item())
 
-loss_log = meta_mod.train(50000, 0.0001)
+        #^ Sums the gradients from tasks and applies them to the meta gradient
+        for p1_5, p3, p4_5, pmeta in zip(
+            model1.new_model.parameters(),
+            model2.new_model.parameters(),
+            model3.new_model.parameters(),
+            meta_mod.parameters(),
+        ):
+            grad_sum = p1_5.grad + p3.grad + p4_5.grad
+            if pmeta.grad is not None:
+                pmeta.grad += grad_sum
+            else:
+                pmeta.grad = grad_sum.clone()
+        #^ Nudges meta weights according the learned data from tasks
+        optimizer.step()
+    return [meta_mod, losses]
+
+
+
+final_results = meta_training(200, 0.01)
+print(f"Model Parameters AFTER: \n{final_results[0].leaky_stack[0].weight}")
+
+torch.save(final_results[0].state_dict(), "/Users/admin/Desktop/Code/Artificial Intellegence/Specialists/Meta Training/ligo_pinn_weights.pt")
 
 
 #^ Graph meta loss
 with torch.inference_mode(): # Gets rid of attached gradients
-    x = torch.linspace(0, 5000, 1000)
-    y = loss_log
+    dest = "/Users/admin/Desktop/Code/Artificial Intellegence/Specialists/Ligo Results/lower beta/0.001 sine"
+    seed = 108
+    y = final_results[1]
+    x = range(len(y))
 
     # plot
     fig, ax = plt.subplots()
-
+    ax.set_title("Meta loss")
     ax.plot(x, y, linewidth=2.0)
 
-    plt.show()
+    plt.savefig(f"{dest}/Meta Loss {seed}.png")

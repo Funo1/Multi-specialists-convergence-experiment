@@ -45,7 +45,7 @@ mw_model = mw_prediction_model()
 mw_model.load_state_dict(torch.load("/Users/admin/Desktop/Code/Artificial Intellegence/Specialists/Weights/9_easy_weights.pt"))
 
 #* Training
-epochs = 500000
+epochs = 560000
 loss_threshold = 0.0001
 loss_fn = nn.MSELoss()
 optimizer = optim.Adam(params=mw_model.parameters(), lr=0.0005, weight_decay=0)
