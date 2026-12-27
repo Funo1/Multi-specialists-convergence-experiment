@@ -42,7 +42,7 @@ class mw_prediction_model(nn.Module):
         return output
 
 mw_model = mw_prediction_model()
-mw_model.load_state_dict(torch.load("/Users/admin/Desktop/Code/Artificial Intellegence/Specialists/Weights/9_easy_weights.pt"))
+mw_model.load_state_dict(torch.load("../Weights/9_easy_weights.pt"))
 
 #* Training
 epochs = 500000
