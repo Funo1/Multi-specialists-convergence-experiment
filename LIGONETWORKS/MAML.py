@@ -30,6 +30,7 @@ class model_init:
         self.model_shift = model_shift
         self.input_vals = input_vals
         self.name_model = f"Model Shift {model_shift} Beta"
+        self.opened = 0
 
     def run_1_ord(self,ep=config.INNER_STEPS, lr=config.INNER_LR):
         loss_fn = nn.L1Loss()
@@ -83,7 +84,7 @@ class model_init:
             #& NEW 2ND ORDER
             y_preds = torch.func.functional_call(self.meta_ref, meta_params, inputs)
             loss_out = loss_fn(y_preds, target)
-            grads = torch.autograd.grad(loss_out, tuple(meta_params.values()), create_graph=True) 
+            grads = torch.autograd.grad(loss_out, tuple(meta_params.values()), create_graph=True)
             meta_params = {name:(param - lr * g) for (name, param), g in zip(meta_params.items(), grads)}
 
         #* Test set
@@ -117,15 +118,26 @@ def create_task_networks(net):
     return [model_init(beta, net) for beta in config.TASK_BETAS]
 
 
+def apply_gates(model, opened):
+    ''' Sets layers to 0 that are still gated '''
+    for i, p in enumerate(model.parameters(), start=1):
+        if i/2 > opened:
+            p.grad = None
+
 #& Meta training loop
 def meta_training(ep=config.OUTER_STEPS, lr=config.OUTER_LR):
+    model_init.opened = 0
     meta_mod = sine_nn() # Keep it local or Alex will lose it lol
     print(f"Model Parameters BEFORE: \n{meta_mod.leaky_stack[0].weight}")
     optimizer = optim.Adam(params=meta_mod.parameters(), lr=lr, weight_decay=0)
     losses = []
 
     #* Meta weights continuously learn from multiple rounds of training on tasks
-    for _ in range(ep):
+    for epoch in range(ep):
+
+        gate_incr = [round(config.OUTER_STEPS/config.NO_LAYERS* i) for i in range(config.NO_LAYERS)]
+        if epoch in gate_incr: model_init.opened += 1
+
         optimizer.zero_grad(set_to_none=False)
         networks = create_task_networks(meta_mod)
 
@@ -145,6 +157,10 @@ def meta_training(ep=config.OUTER_STEPS, lr=config.OUTER_LR):
             #* Applies the second oder gradient of the summed loss to the meta model's parameters
             loss_sum = sum(network_results)
             loss_sum.backward()
+
+        if config.GLO:
+            apply_gates(meta_mod, model_init.opened)
+
 
         #^ Nudges meta weights according the learned data from tasks
         optimizer.step()
